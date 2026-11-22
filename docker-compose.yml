@@ -1,0 +1,287 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.7.12
+    networks:
+      - rec-service
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.3.0
+    depends_on: 
+      - zookeeper
+    networks:
+      - rec-service
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9095
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9095", "--list"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+
+  kafka-setup:
+    image: confluentinc/cp-kafka:7.3.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - rec-service
+    restart: on-failure
+    entrypoint: [ "/bin/bash", "-c" ]
+    command: |
+      "
+      echo 'Ожидание готовности Kafka...'
+      while ! kafka-topics --bootstrap-server kafka:9092 --list; do
+        sleep 1
+      done
+
+      echo 'Создание топиков...'
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic recommendation.requests --partitions 3 --replication-factor 1 --config retention.ms=604800000
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic recommendation.responses --partitions 3 --replication-factor 1 --config retention.ms=604800000
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic recommendation.raw --partitions 3 --replication-factor 1 --config retention.ms=604800000
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic logs.shows --partitions 3 --replication-factor 1 --config retention.ms=604800000
+
+      echo 'Топики успешно созданы:'
+      kafka-topics --bootstrap-server kafka:9092 --list
+      "
+  
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    depends_on:
+      - kafka
+    networks:
+      - rec-service
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: "local"
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: ${BOOTSTRAP_SERVERS}
+      KAFKA_CLUSTERS_0_ZOOKEEPER: "zookeeper:2181"
+
+  interface:
+    build: ./interface
+    networks:
+      - rec-service
+    environment:
+      BOOTSTRAP_SERVERS: ${BOOTSTRAP_SERVERS}
+      KAFKA_REQUEST_RECS_TOPIC: recommendation.requests
+      KAFKA_RESPONSE_RECS_TOPIC: recommendation.responses
+      KAFKA_UI_GROUP: ui_group
+    ports:
+      - "8000:8000"
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-setup:
+        condition: service_completed_successfully 
+
+  rec:
+    build: ./rec
+    networks:
+      - rec-service
+    environment:
+      BOOTSTRAP_SERVERS: ${BOOTSTRAP_SERVERS}
+      KAFKA_REQUEST_RECS_TOPIC: recommendation.requests
+      KAFKA_RESPONSE_RECS_TOPIC: recommendation.raw
+      KAFKA_SHOWS_TOPIC: logs.shows
+
+      REDIS_URL: redis://redis:6379/0
+      HISTORY_DAYS: 60
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-setup:
+        condition: service_completed_successfully 
+      redis:
+        condition: service_healthy
+    volumes:
+      - model_registry:/app/models
+    
+  redis:
+    image: redis:7.4-alpine
+    container_name: rec-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - rec-service
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    
+  database:
+    build: ./database_postgres
+    platform: linux/amd64
+    networks:
+      - rec-service
+    restart: always
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "recommendations"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: recommendations
+    ports:
+      - "5433:5432"
+    volumes:
+     - postgres_data:/var/lib/postgresql/data
+
+  data_loader:
+    build: ./data_loader
+    networks:
+      - rec-service
+    depends_on:
+      database:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: "recommendations"
+      POSTGRES_TABLE: "scores"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+
+      ITEMS_PATH: "/data/items.csv"
+      INTERACTIONS_PATH: "/data/interactions_trunc.csv"
+      TRAINING_DIR: ${TRAINING_DIR}
+
+      INITIAL_WINDOW_START: "2021-06-23"
+      INITIAL_WINDOW_END: "2021-07-13"
+      INITIAL_NEXT_BATCH: "2021-07-14"
+    volumes:
+      - training_data:${TRAINING_DIR}
+      - ./data:/data/
+    restart: "no"
+
+  shows_logger:
+    build: ./shows_logger 
+    networks:
+      - rec-service
+    environment:
+      BOOTSTRAP_SERVERS: ${BOOTSTRAP_SERVERS}
+      KAFKA_INTERACTIONS_TOPIC: logs.shows
+
+      REDIS_URL: redis://redis:6379/0
+      HISTORY_DAYS: 60
+
+      POSTGRES_DB: "recommendations"
+      POSTGRES_TABLE: "scores"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+    depends_on:
+      redis:
+        condition: service_healthy
+      database:
+        condition: service_healthy
+      kafka-setup:
+        condition: service_completed_successfully 
+    
+  shows_prepare:
+    build: ./shows_prepare
+    networks:
+      - rec-service
+    environment:
+      BOOTSTRAP_SERVERS: ${BOOTSTRAP_SERVERS}
+      KAFKA_RAW_RECS_TOPIC: recommendation.raw
+      KAFKA_RESPONSE_RECS_TOPIC: recommendation.responses
+
+      POSTGRES_DB: "recommendations"
+      POSTGRES_TABLE: "scores"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-setup:
+        condition: service_completed_successfully
+      database:
+        condition: service_healthy
+      data_loader:
+        condition: service_completed_successfully
+  
+  airflow:
+    build: ./airflow
+    networks:
+      - rec-service
+    env_file:
+      - .env
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow_state/airflow.db
+      AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+      PYTHONPATH: /opt/airflow
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: "recommendations"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TRAINING_DATA_DIR: /opt/airflow/training_data
+      MODELS_DIR: /opt/airflow/models
+      REC_SRC: /opt/airflow/rec_src
+      REPORTS_DIR: /opt/airflow/reports
+      AIRFLOW__CORE__HOSTNAME_CALLABLE: "airflow.utils.net.get_host_ip_address"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./pipeline:/opt/airflow/pipeline:ro
+      - ./rec/src:/opt/airflow/rec_src:ro
+      - ./reports:/opt/airflow/reports
+      - training_data:/opt/airflow/training_data
+      - model_registry:/opt/airflow/models
+      - airflow_state:/opt/airflow/airflow_state
+    ports:
+      - "8081:8080"
+    depends_on:
+      database:
+        condition: service_healthy
+      data_loader:
+        condition: service_completed_successfully
+    
+
+networks:
+  rec-service:
+    name: rec-service
+    driver: bridge
+
+volumes:
+  redis_data:
+  postgres_data:
+  training_data:
+  model_registry:
+  airflow_state:

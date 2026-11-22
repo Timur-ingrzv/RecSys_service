@@ -1,0 +1,5 @@
+pandas==2.3.3
+numpy==2.3.5
+prometheus_client==0.16.0
+psycopg2-binary==2.9.13
+pyarrow==24.0.0
