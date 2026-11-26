@@ -97,6 +97,8 @@ services:
 
       REDIS_URL: redis://redis:6379/0
       HISTORY_DAYS: 60
+
+      METRICS_PORT: "8002"
     depends_on:
       kafka:
         condition: service_healthy
@@ -147,6 +149,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: recommendations
+
+      METRICS_PORT: "8001"
     ports:
       - "5433:5432"
     volumes:
@@ -273,6 +277,60 @@ services:
       data_loader:
         condition: service_completed_successfully
     
+  prometheus:
+    image: prom/prometheus:v2.36.2
+    platform: linux/arm64
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    ports:
+      - "9090:9090"
+    networks:
+      - rec-service
+  
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=pass
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_DASHBOARDS_MIN_REFRESH_INTERVAL=1s
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    networks:
+      - rec-service
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.ignored-mount-points=^/(sys|proc|dev|host|etc)($$|/)'
+    expose:
+      - 9100
+    networks:
+      - rec-service
 
 networks:
   rec-service:
@@ -285,3 +343,5 @@ volumes:
   training_data:
   model_registry:
   airflow_state:
+  grafana_data:
+  prometheus_data:

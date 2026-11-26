@@ -8,6 +8,7 @@ from psycopg2.extras import execute_values
 from datetime import datetime, timezone
 
 from confluent_kafka import Consumer, Producer, KafkaError, KafkaException
+from prometheus_client import Counter, Gauge, Histogram, Summary, start_http_server
 
 KAFKA_CONFIG = {
     "interactions": os.getenv("KAFKA_INTERACTIONS_TOPIC", "logs.shows"),
@@ -28,6 +29,8 @@ HISTORY_DAYS = int(os.getenv("HISTORY_DAYS", 30))
 HISTORY_SECONDS = HISTORY_DAYS * 24 * 60 * 60
 KEY_TTL_SECONDS = HISTORY_SECONDS + 86400
 
+METRICS_PORT = int(os.getenv("METRICS_PORT", "8001"))
+
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -37,6 +40,21 @@ logging.basicConfig(
     ]
 )
 logger = logging.getLogger(__name__)
+
+SCORE_BUCKETS = [i/50 for i in range(51)]
+PROCESSING_TIME = Summary(
+    "logger_processing_time",
+    "Время записи результата выдачи в БД"
+)
+LOGGER_WRITE_TOTAL = Counter(
+    "logger_write_total",
+    "Количество записанных результатов"
+)
+LOGGER_WRITE_HISTOGRAM = Histogram(
+    'rec_write_score',
+    'Распределение записанных скоров',
+    buckets=SCORE_BUCKETS,
+)
 
 class ProcessingInteractionsService:
     def __init__(self):
@@ -55,10 +73,13 @@ class ProcessingInteractionsService:
         )
         self.redis_client.ping()
 
+        start_http_server(METRICS_PORT)
+
         self.conn = psycopg2.connect(**DB_CONFIG)
         self.conn.autocommit = True
         self.cursor = self.conn.cursor()
 
+    @PROCESSING_TIME.time()
     def _process_message(self, message):
         try:
             data = json.loads(message.value().decode('utf-8'))
@@ -85,16 +106,21 @@ class ProcessingInteractionsService:
 
     def send_to_database(self, data):
         user_ids = [data['user_id']] * len(data['item_ids'])
+        model_versions = [data['model_version']] * len(data['item_ids'])
         timestamps = [
             datetime.fromtimestamp(timestamp, tz=timezone.utc) 
             for timestamp in data['timestamp']
         ]
-        rows = list(zip(user_ids, data['item_ids'], data['scores'], timestamps))
+        rows = list(zip(user_ids, data['item_ids'], data['scores'], timestamps, model_versions))
         query = """
-            INSERT INTO rec_logs (user_id, item_id, score, timestamp)
+            INSERT INTO rec_logs (user_id, item_id, score, timestamp, model_version)
             VALUES %s
         """
         execute_values(self.cursor, query, rows, page_size=1000)
+
+        LOGGER_WRITE_TOTAL.inc()
+        for score in data['scores']:
+            LOGGER_WRITE_HISTOGRAM.observe(score)
 
     def add_interaction(
         self,

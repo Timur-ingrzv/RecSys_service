@@ -5,13 +5,13 @@ CREATE TABLE IF NOT EXISTS items (
     item_name TEXT
 );
 
-
 CREATE TABLE IF NOT EXISTS rec_logs (
     show_id SERIAL PRIMARY KEY,
     user_id INT, 
     item_id INT,
     score NUMERIC,
-    timestamp TIMESTAMPTZ
+    timestamp TIMESTAMPTZ,
+    model_version TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_logs_timestamp

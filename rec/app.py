@@ -3,15 +3,17 @@ import os
 import hashlib
 import random
 import logging
+import threading
 import pandas as pd
 import time
 from typing import List, Dict
 import redis
+from prometheus_client import Counter, Gauge, Histogram, Summary, start_http_server
+from confluent_kafka import Consumer, Producer, KafkaError, KafkaException
+
 from src.model import ModelUpdater
 from src.preprocessing import get_history
 from src.prediction import get_preds
-
-from confluent_kafka import Consumer, Producer, KafkaError, KafkaException
 
 KAFKA_CONFIG = {
     "request_topic": os.getenv("KAFKA_REQUEST_RECS_TOPIC", "recommendation.requests"),
@@ -32,6 +34,41 @@ logging.basicConfig(
     ]
 )
 logger = logging.getLogger(__name__)
+
+PROCESSING_TIME = Summary(
+    'rec_processing_time',
+    'Время обработки одного запроса'
+)
+REC_COUNT = Counter(
+    'rec_processing_total',
+    'Общее количество обработанных запросов'
+)
+REC_COLD_START = Counter(
+    'rec_processing_cold_start',
+    'Общее количество холодных пользователей (<= 5 интеракций)'
+)
+REC_SCORE = Histogram(
+    'rec_processing_score',
+    'Распределение скоров рекомендаций',
+    buckets=[i / 50.0 for i in range(51)]
+)
+MODEL_VERSION_UPDATES = Counter(
+    'model_version_updates_total',
+    'Смена версии модели',
+    ['version'],
+)
+UNPROCESSED_MESSAGES = Gauge(
+    'rec_queries_unprocessed',
+    'Количество необработанных сообщений в топике запросов по партициям',
+    ['topic', 'partition']
+)
+UNPROCESSED_MESSAGES_TOTAL = Gauge(
+    'rec_queries_unprocessed_total',
+    'Общее количество необработанных сообщений в топике запросов',
+    ['topic']
+)
+
+METRICS_PORT = int(os.getenv("METRICS_PORT", "8002"))
 
 class ProcessingService:
     def __init__(self):
@@ -60,18 +97,22 @@ class ProcessingService:
         )
         self.redis_client.ping()
 
+        start_http_server(METRICS_PORT)
+
+        self._seen_model_version = None
+
         self.interval = 5.0
-        #self._lag_stop = threading.Event()
-        #self._lag_thread = threading.Thread(
-        #    target=self._lag_report,
-        #    name='kafka=lag-report',
-        #    daemon=True
-        #)
-        #self._lag_thread.start()
+        self._lag_stop = threading.Event()
+        self._lag_thread = threading.Thread(
+            target=self._lag_report,
+            name='kafka=lag-report',
+            daemon=True
+        )
+        self._lag_thread.start()
 
     def _record_model_version(self, model_version):
         if self._seen_model_version is None or self._seen_model_version != model_version:
-            #MODEL_VERSION_UPDATES.labels(version=model_version).inc()
+            MODEL_VERSION_UPDATES.labels(version=model_version).inc()
             logger.info(
                 "Модель сменилась: %s -> %s",
                 self._seen_model_version,
@@ -80,19 +121,22 @@ class ProcessingService:
             self._seen_model_version = model_version
 
 
-    #@PROCESSING_TIME.time()
+    @PROCESSING_TIME.time()
     def _process_message(self, message):
         try:
             data = json.loads(message.value().decode('utf-8'))
             user_id = data['user_id']
             history = get_history(self.redis_client, user_id)
+            if len(history) <= 5:
+                REC_COLD_START.inc()
             preds = get_preds(user_id, self.model_updater, history)
-            # заглушка поменять на отедльный сервис ищущий название и фильтрующий и исправить log_recs
+           
             response = {
                 'request_id': data['request_id'],
                 'user_id': user_id,
                 'items': preds['items'],
-                'scores': preds['scores']
+                'scores': preds['scores'],
+                'model_version': preds['model_version']
             }
             payload = json.dumps(response, ensure_ascii=False).encode("utf-8")
             self.producer.produce(
@@ -101,14 +145,10 @@ class ProcessingService:
             )
             self.log_recs(response)
             
-            #TRANSACTION_COUNT.inc()
-            #score = float(prediction['score'].item())
-            #FRAUD_SCORE.observe(score)
-            #if int(prediction['fraud_flag'].item()) == 1:
-            #    self.fraud_transactions += 1
-            #self.total_transactions += 1
-            #FRAUD_RATIO.set(self.fraud_transactions / self.total_transactions)
-            #self._record_model_version(prediction['model_version'].item())
+            REC_COUNT.inc()
+            for score in preds['scores']:
+                REC_SCORE.observe(score)
+            self._record_model_version(preds['model_version'])
         
         except Exception as e:
             logger.error(f"Error processing message: {e}")
@@ -119,7 +159,8 @@ class ProcessingService:
             'user_id': int(response['user_id']),
             'item_ids': response['items'],
             'timestamp': [now] * len(response['items']),
-            'scores': response['scores']
+            'scores': response['scores'],
+            'model_version': response['model_version']
         }
         payload = json.dumps(message, ensure_ascii=False).encode("utf-8")
         self.producer.produce(
@@ -143,7 +184,7 @@ class ProcessingService:
         if not assignment:
             return 
         
-        topic = KAFKA_CONFIG['scoring_topic']
+        topic = KAFKA_CONFIG['request_topic']
         total_lag = 0
         for tp in assignment:
             try:
@@ -155,16 +196,16 @@ class ProcessingService:
                 if position[0].offset < 0:
                     continue
                 lag = max(high - position[0].offset, 0)
-                #UNPROCESSED_MESSAGES.labels(
-                #    topic=topic, partition=str(tp.partition)).set(lag)
-                #total_lag += lag
+                UNPROCESSED_MESSAGES.labels(
+                    topic=topic, partition=str(tp.partition)).set(lag)
+                total_lag += lag
 
             except Exception as e:
                 logger.warning(
                     'Failed to get lag for %s: %s', 
                     str(tp.partition), e
                 )
-        #UNPROCESSED_MESSAGES_TOTAL.labels(topic=topic).set(total_lag)
+        UNPROCESSED_MESSAGES_TOTAL.labels(topic=topic).set(total_lag)
 
     def _lag_report(self):
         while not self._lag_stop.is_set():
@@ -177,12 +218,12 @@ class ProcessingService:
     def close(self):
         self.consumer.close()
         self.producer.flush(timeout=10)
-        #self._lag_stop.set()
-        #if self._lag_thread.is_alive():
-        #    self._lag_thread.join(timeout=5)
+        self._lag_stop.set()
+        if self._lag_thread.is_alive():
+            self._lag_thread.join(timeout=5)
 
 if __name__ == "__main__":
-    logger.info('Starting Kafka ML scoring service...')
+    logger.info('Starting Kafka ML recommendation service...')
     service = ProcessingService()
     try:
         service.process_messages()

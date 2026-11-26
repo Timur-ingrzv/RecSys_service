@@ -80,15 +80,6 @@ def publish_model(train_info: dict) -> str:
     #                 "Skip publishment."
     #             )
 
-
-    pending_window = Path(train_info["dataset_path"])
-    if pending_window.exists():
-        os.replace(pending_window, CURRENT_DATASET)
-        logger.info("Train window updated: %s", CURRENT_DATASET)
-    else:
-        logger.info("Window was already updated")
-        return 
-
     latest_info = MODELS_DIR / "latest.txt"
     tmp = latest_info.with_suffix('.txt.tmp')
     tmp.write_text(f'{version}\n', encoding='utf-8')
@@ -98,6 +89,14 @@ def publish_model(train_info: dict) -> str:
         version, 
         final_model
     )
+
+    pending_window = Path(train_info["dataset_path"])
+    if pending_window.exists():
+        os.replace(pending_window, CURRENT_DATASET)
+        logger.info("Train window updated: %s", CURRENT_DATASET)
+    else:
+        logger.info("Window was already updated")
+        return 
 
     batch_date = date.fromisoformat(train_info["batch_date"])
     conn = get_conn()

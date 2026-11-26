@@ -1,0 +1,14 @@
+apiVersion: 1
+
+datasources:
+  - name: grafana-postgresql-datasource-1
+    type: postgres
+    url: database:5432
+    user: postgres
+    secureJsonData:
+      password: 123456
+    jsonData:
+      database: recommendations
+      sslmode: disable 
+      postgresVersion: 1500
+    editable: true 
