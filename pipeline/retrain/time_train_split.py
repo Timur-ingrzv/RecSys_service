@@ -20,7 +20,7 @@ def time_train_test_split(window_info: dict) -> dict:
     dataset = pd.read_parquet(window_info['dataset_path'])
     dataset['last_watch_dt'] = pd.to_datetime(dataset['last_watch_dt'])
     periods = dataset['last_watch_dt'].dt.to_period('D')
-    test_date_start = (periods.max() - 4).to_timestamp()
+    test_date_start = (periods.max() - 4) 
 
     train = dataset[periods < test_date_start]
     test = dataset[periods >= test_date_start]

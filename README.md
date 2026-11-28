@@ -61,6 +61,21 @@
       - Результаты оформляются в виде HTML отчета и сохраняются в reports/
       - В случае провала критичных проверок (score в невалидном диапазоне) задача вызывает исключение
 
+
+### Cхемы работы сервиса
+
+#### **Context**
+![alt text](diagrams/C1_Context.png)
+
+#### **Containers/online_inference**
+![alt text](diagrams/C2_OnlineFeed.png)
+
+#### **Containers/retrain**
+![alt text](diagrams/C2_Retraining.png)
+
+#### **Components/RecInference**
+![alt text](diagrams/C3_RecComponents.png)
+
 ## Технологии
 
 - **Python 3.11**

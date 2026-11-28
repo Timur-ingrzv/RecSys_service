@@ -7,6 +7,7 @@ from datetime import timedelta
 
 import psycopg2
 import pandas as pd
+import redis
 
 
 DB_CONFIG = {
@@ -17,8 +18,10 @@ DB_CONFIG = {
     "port": os.getenv("POSTGRES_PORT", "5432"),
 }
 
+REDIS_URL = os.getenv('REDIS_URL', 'redis://redis:6379/0')
+
 ITEMS_DATA_PATH = Path(os.getenv("ITEMS_PATH", "/data/items.csv"))
-INTERACTIONS_DATA_PATH = Path(os.getenv("INTERACTIONS_PATH", "/data/interactions_trunc.csv"))
+INTERACTIONS_DATA_PATH = Path(os.getenv("INTERACTIONS_PATH", "/data/interactions.csv"))
 TRAINING_DIR = Path(os.getenv("TRAINING_DIR", "/data/training_data"))
 
 CURRENT_DATASET = TRAINING_DIR / "current.parquet"
@@ -35,6 +38,11 @@ COLUMNS = [
     "watched_pct",
 ]
 
+POPULARITY_PATH = Path(os.getenv("POPULARITY_PATH", "/data/popularity.csv"))
+DEFAULT_RECS_KEY = "default/recs"
+DEFAULT_RECS_LIMIT = int(os.getenv("DEFAULT_RECS_LIMIT", "100"))
+DEFAULT_RECS_TTL = int(os.getenv("DEFAULT_RECS_TTL", str(7 * 24 * 3600)))
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -47,6 +55,14 @@ logger = logging.getLogger(__name__)
 class DBWriter:
     def __init__(self):
         self.conn = psycopg2.connect(**DB_CONFIG)
+
+        self.redis_client = redis.Redis.from_url(
+            REDIS_URL,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        self.redis_client.ping()
 
     def _execute(self, query, params=None, mode="modify"):
         with self.conn:
@@ -73,7 +89,8 @@ class DBWriter:
                     CREATE TEMP TABLE tmp_items (
                         row_num BIGSERIAL,
                         item_id INT,
-                        item_name TEXT
+                        item_name TEXT,
+                        category TEXT
                     ) ON COMMIT DROP
                 """)
 
@@ -85,7 +102,7 @@ class DBWriter:
                 ) as file:
                     cur.copy_expert(
                         """
-                        COPY tmp_items (item_id, item_name)
+                        COPY tmp_items (item_id, item_name, category)
                         FROM STDIN
                         WITH (FORMAT CSV, HEADER TRUE)
                         """,
@@ -93,10 +110,11 @@ class DBWriter:
                     )
 
                 cur.execute("""
-                    INSERT INTO items (item_id, item_name)
+                    INSERT INTO items (item_id, item_name, category)
                     SELECT DISTINCT ON (item_id)
                         item_id,
-                        item_name
+                        item_name,
+                        category
                     FROM tmp_items
                     WHERE item_id IS NOT NULL
                     ORDER BY item_id, row_num DESC
@@ -319,9 +337,52 @@ class DBWriter:
         self.refresh_state()
         self.materialise_dataset()
 
+    def process_default_recs(self):
+        """Кладёт top-N популярных item_id (из CSV) в Redis ZSET default/recs."""
+        if not POPULARITY_PATH.exists():
+            raise FileNotFoundError(f"File doesn't exist: {POPULARITY_PATH}")
+
+        data = pd.read_csv(POPULARITY_PATH)
+
+        missed_cols = [c for c in ("item_id", "popularity") if c not in data.columns]
+        if missed_cols:
+            raise ValueError(f"Columns {missed_cols} are not in {POPULARITY_PATH}")
+
+        data = (
+            data[["item_id", "popularity"]]
+            .dropna(subset=["item_id", "popularity"])
+            .astype({"item_id": "int64", "popularity": "float64"})
+            .drop_duplicates(subset="item_id", keep="first")
+            .sort_values("popularity", ascending=False)
+            .head(DEFAULT_RECS_LIMIT)
+        )
+
+        if data.empty:
+            logger.warning("Popularity CSV is empty, default/recs is not updated")
+            return
+
+        mapping = {
+            str(item_id): float(popularity)
+            for item_id, popularity in zip(data["item_id"], data["popularity"])
+        }
+
+        with self.redis_client.pipeline(transaction=True) as pipe:
+            pipe.delete(DEFAULT_RECS_KEY)
+            pipe.zadd(DEFAULT_RECS_KEY, mapping)
+            pipe.expire(DEFAULT_RECS_KEY, DEFAULT_RECS_TTL)
+            pipe.execute()
+
+        logger.info(
+            "default/recs updated: %s items from %s, top popularity=%.4f",
+            len(mapping),
+            POPULARITY_PATH,
+            data["popularity"].iloc[0]
+        )
+
     def process(self):
         self.process_items()
         self.process_interactions()
+        self.process_default_recs()
 
     def close(self):
         self.conn.close()

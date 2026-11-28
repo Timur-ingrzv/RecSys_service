@@ -2,7 +2,8 @@
 
 CREATE TABLE IF NOT EXISTS items (
     item_id INT PRIMARY KEY,
-    item_name TEXT
+    item_name TEXT,
+    category TEXT
 );
 
 CREATE TABLE IF NOT EXISTS rec_logs (

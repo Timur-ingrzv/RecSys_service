@@ -14,7 +14,7 @@ from pipeline.retrain.time_train_split import time_train_test_split
 @dag(
     dag_id="retrain_rec_model",
     description="Раз в 5 минут сдвигает 3-месячное окно и переобучает LGBMClassifier и encoder",
-    schedule="*/5 * * * *",
+    schedule="*/10 * * * *",
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,

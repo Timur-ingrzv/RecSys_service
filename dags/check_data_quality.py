@@ -34,4 +34,4 @@ def data_quality_checks():
     report = task(publish_report, task_id="publish_report")(results)
     task(fail_on_crit, task_id="dq_critical_error")(results, report)
     
-data_quality_checks()
+# data_quality_checks()

@@ -4,7 +4,8 @@ from pathlib import Path
 import os
 import joblib
 import pickle
-
+import logging 
+logger = logging.getLogger(__name__)
 MODELS_DIR = Path(os.getenv('MODELS_DIR', 'models/'))
 
 class RecModel:
@@ -94,6 +95,8 @@ class ModelUpdater:
 
     def _current_model(self):
         version = self._read_latest_version()
+        logger.info(f'mu/curversion: {self.current_version}')
+        logger.info(f'mu/version: {version}')
         if version != self.current_version:
             self.model = self._load_model(version)
             self.current_version = version

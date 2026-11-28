@@ -45,7 +45,7 @@ REC_COUNT = Counter(
 )
 REC_COLD_START = Counter(
     'rec_processing_cold_start',
-    'Общее количество холодных пользователей (<= 5 интеракций)'
+    'Общее количество холодных пользователей (< 10) интеракций)'
 )
 REC_SCORE = Histogram(
     'rec_processing_score',
@@ -99,7 +99,7 @@ class ProcessingService:
 
         start_http_server(METRICS_PORT)
 
-        self._seen_model_version = None
+        self._seen_model_version = 'initial'
 
         self.interval = 5.0
         self._lag_stop = threading.Event()
@@ -127,9 +127,9 @@ class ProcessingService:
             data = json.loads(message.value().decode('utf-8'))
             user_id = data['user_id']
             history = get_history(self.redis_client, user_id)
-            if len(history) <= 5:
+            if len(history) < 10:
                 REC_COLD_START.inc()
-            preds = get_preds(user_id, self.model_updater, history)
+            preds = get_preds(user_id, self.model_updater, history, self.redis_client)
            
             response = {
                 'request_id': data['request_id'],
@@ -148,7 +148,8 @@ class ProcessingService:
             REC_COUNT.inc()
             for score in preds['scores']:
                 REC_SCORE.observe(score)
-            self._record_model_version(preds['model_version'])
+            if not preds['model_version'].startswith('fallback_popularity'):
+                self._record_model_version(preds['model_version'])
         
         except Exception as e:
             logger.error(f"Error processing message: {e}")

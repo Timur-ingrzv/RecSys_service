@@ -96,7 +96,7 @@ def publish_model(train_info: dict) -> str:
         logger.info("Train window updated: %s", CURRENT_DATASET)
     else:
         logger.info("Window was already updated")
-        return 
+        return version
 
     batch_date = date.fromisoformat(train_info["batch_date"])
     conn = get_conn()

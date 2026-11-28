@@ -88,6 +88,7 @@ class ProcessingInteractionsService:
             timestamps = data['timestamp']
             for item_id, timestamp in zip(item_ids, timestamps):
                 self.add_interaction(user_id, item_id, timestamp)
+                logger.info('history added to storage')
             self.send_to_database(data)
         
         except Exception as e:

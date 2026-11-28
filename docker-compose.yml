@@ -150,6 +150,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: recommendations
 
+      POPULARITY_PATH: /data/popularity.csv
+      DEFAULT_RECS_LIMIT: 20
+
       METRICS_PORT: "8001"
     ports:
       - "5433:5432"
@@ -163,6 +166,8 @@ services:
     depends_on:
       database:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -173,8 +178,10 @@ services:
       POSTGRES_HOST: ${POSTGRES_HOST}
       POSTGRES_PORT: ${POSTGRES_PORT}
 
+      REDIS_URL: redis://redis:6379/0
+
       ITEMS_PATH: "/data/items.csv"
-      INTERACTIONS_PATH: "/data/interactions_trunc.csv"
+      INTERACTIONS_PATH: "/data/interactions.csv"
       TRAINING_DIR: ${TRAINING_DIR}
 
       INITIAL_WINDOW_START: "2021-06-23"
