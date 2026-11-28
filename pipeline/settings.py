@@ -17,11 +17,11 @@ HISTORY_YEARS = 3
 NDCG_EPS = 0.5
 
 DQ_RULES = {
-    "target_balance_min": 0.005, 
-    "missing_ratio_max": 0.05,
-    "amount_min": 0.0,
-    "amount_zscore_max": 10.0,
-    "amount_outlier_ratio_max": 0.01,
-    "duplicate_ratio_max": 0.001,
-    "feature_std_min": 1e-6,
+    "missing_ratio_max": 0.01,
+    "total_dur_min": 0,
+    "watched_pct_min": 0,
+    "watched_pct_max": 100,
+    "duplicate_ratio_max": 0.01,
+    "cold_start_users_max": 0.30,
+    "cold_start_items_max": 0.20,
 }
