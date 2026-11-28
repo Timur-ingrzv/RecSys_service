@@ -77,9 +77,17 @@ services:
       KAFKA_REQUEST_RECS_TOPIC: recommendation.requests
       KAFKA_RESPONSE_RECS_TOPIC: recommendation.responses
       KAFKA_UI_GROUP: ui_group
+
+      POSTGRES_DB: recommendations
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_HOST: database
+      POSTGRES_PORT: "5432"
     ports:
       - "8000:8000"
     depends_on:
+      database:
+        condition: service_healthy
       kafka:
         condition: service_healthy
       kafka-setup:

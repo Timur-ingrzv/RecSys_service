@@ -1,488 +1,147 @@
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Рекомендации товаров</title>
-
   <style>
-    :root {
-      font-family: system-ui, -apple-system, Arial, sans-serif;
-      background: #f4f6fa;
-      color: #172238;
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    main {
-      max-width: 1050px;
-      margin: 44px auto;
-      padding: 0 20px;
-    }
-
-    h1 {
-      margin: 0 0 8px;
-    }
-
-    .subtitle,
-    #status {
-      color: #66758d;
-    }
-
-    form {
-      background: white;
-      border: 1px solid #e4e9f2;
-      border-radius: 14px;
-      padding: 20px;
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    input {
-      flex: 1;
-      min-width: 190px;
-      font: inherit;
-      border: 1px solid #cad4e3;
-      padding: 12px 14px;
-      border-radius: 9px;
-    }
-
-    button {
-      font: inherit;
-      font-weight: 600;
-      background: #315ddc;
-      color: white;
-      border: 0;
-      border-radius: 9px;
-      padding: 12px 20px;
-      cursor: pointer;
-    }
-
-    button:hover {
-      background: #2448b3;
-    }
-
-    button:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-
-    #feed {
-      display: grid;
-      grid-template-columns: repeat(
-        auto-fill,
-        minmax(210px, 1fr)
-      );
-      gap: 14px;
-      margin-top: 24px;
-    }
-
-    .item {
-      background: white;
-      border: 1px solid #e4e9f2;
-      border-radius: 14px;
-      min-height: 155px;
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      transition: transform 0.2s, box-shadow 0.2s;
-    }
-
-    .item:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 5px 18px rgba(0, 0, 0, 0.07);
-    }
-
-    .item-icon {
-      font-size: 34px;
-    }
-
-    .item-name {
-      font-size: 16px;
-      line-height: 1.35;
-      overflow-wrap: anywhere;
-    }
-
-    .item-id {
-      color: #7a889b;
-      font-size: 12px;
-      margin-top: auto;
-      overflow-wrap: anywhere;
-    }
-
-    #status {
-      min-height: 22px;
-      margin: 15px 0 0;
-    }
-
-    #status.error {
-      color: #b42318;
-    }
-
-    .bottom {
-      display: flex;
-      justify-content: center;
-      margin: 24px 0 48px;
-    }
-
-    #more-button {
-      display: none;
-      min-width: 160px;
-    }
-
-    .loader {
-      display: none;
-      text-align: center;
-      color: #66758d;
-      margin-top: 20px;
-    }
+    :root { font-family: system-ui, -apple-system, Arial, sans-serif; background: #f4f6fa; color: #172238; }
+    * { box-sizing: border-box; }
+    main { max-width: 1050px; margin: 32px auto; padding: 0 20px; }
+    .nav { display: flex; gap: 8px; margin-bottom: 30px; }
+    .nav a { padding: 10px 16px; border-radius: 9px; text-decoration: none; color: #315ddc; font-weight: 600; }
+    .nav a.active { background: #315ddc; color: #fff; }
+    .nav a:not(.active):hover { background: #e6ebff; }
+    h1 { margin: 0 0 8px; }
+    .subtitle, #status { color: #66758d; }
+    form { background: white; border: 1px solid #e4e9f2; border-radius: 14px; padding: 20px; display: flex; gap: 12px; flex-wrap: wrap; }
+    input { flex: 1; min-width: 190px; font: inherit; border: 1px solid #cad4e3; padding: 12px 14px; border-radius: 9px; }
+    button { font: inherit; font-weight: 600; background: #315ddc; color: white; border: 0; border-radius: 9px; padding: 12px 20px; cursor: pointer; }
+    button:hover { background: #2448b3; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    #feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; margin-top: 24px; }
+    .item { background: white; border: 1px solid #e4e9f2; border-radius: 14px; min-height: 155px; padding: 20px; display: flex; flex-direction: column; gap: 12px; transition: transform .2s, box-shadow .2s; }
+    .item:hover { transform: translateY(-3px); box-shadow: 0 5px 18px rgba(0, 0, 0, .07); }
+    .item-icon { font-size: 34px; }
+    .item-name { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+    .item-id { color: #7a889b; font-size: 12px; margin-top: auto; overflow-wrap: anywhere; }
+    #status { min-height: 22px; margin: 15px 0 0; }
+    #status.error { color: #b42318; }
+    .bottom { display: flex; justify-content: center; margin: 24px 0 48px; }
+    #more-button { display: none; min-width: 160px; }
+    .loader { display: none; text-align: center; color: #66758d; margin-top: 20px; }
   </style>
 </head>
-
 <body>
   <main>
-    <h1>Рекомендации для вас</h1>
+    <nav class="nav" aria-label="Навигация">
+      <a href="/" class="active" aria-current="page">Лента рекомендаций</a>
+      <a href="/stats">Статистика</a>
+    </nav>
 
-    <p class="subtitle">
-      Введите идентификатор пользователя,
-      чтобы посмотреть персональную ленту товаров.
-    </p>
+    <h1>Рекомендации для вас</h1>
+    <p class="subtitle">Введите идентификатор пользователя, чтобы посмотреть персональную ленту товаров.</p>
 
     <form id="recommendations-form">
-      <input
-        id="user-id"
-        type="text"
-        placeholder="User ID, например 123"
-        aria-label="User ID"
-        required
-        maxlength="128"
-      />
-
-      <button id="show-button" type="submit">
-        Посмотреть предложения
-      </button>
+      <input id="user-id" type="text" placeholder="User ID, например 123" aria-label="User ID" required maxlength="128" />
+      <button id="show-button" type="submit">Посмотреть предложения</button>
     </form>
 
-    <div
-      id="status"
-      role="status"
-      aria-live="polite"
-    ></div>
-
-    <section
-      id="feed"
-      aria-label="Лента рекомендаций"
-    ></section>
-
-    <div id="loader" class="loader">
-      Загружаем рекомендации...
-    </div>
-
-    <div class="bottom">
-      <button id="more-button" type="button">
-        Ещё
-      </button>
-    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <section id="feed" aria-label="Лента рекомендаций"></section>
+    <div id="loader" class="loader">Загружаем рекомендации...</div>
+    <div class="bottom"><button id="more-button" type="button">Ещё</button></div>
   </main>
 
   <script>
-    // ==============================
-    // DOM элементы
-    // ==============================
-
-    const form = document.getElementById(
-      'recommendations-form'
-    );
-
-    const userInput = document.getElementById(
-      'user-id'
-    );
-
-    const showButton = document.getElementById(
-      'show-button'
-    );
-
-    const moreButton = document.getElementById(
-      'more-button'
-    );
-
+    const form = document.getElementById('recommendations-form');
+    const userInput = document.getElementById('user-id');
+    const showButton = document.getElementById('show-button');
+    const moreButton = document.getElementById('more-button');
     const feed = document.getElementById('feed');
-
     const status = document.getElementById('status');
-
     const loader = document.getElementById('loader');
 
-
-    // ==============================
-    // Состояние интерфейса
-    // ==============================
-
     let activeUserId = null;
-
     let loading = false;
-
     let totalItems = 0;
-
     let requestCount = 0;
-
-
-    // ==============================
-    // Отображение статуса
-    // ==============================
 
     function setStatus(message, isError = false) {
       status.textContent = message;
-
-      status.classList.toggle(
-        'error',
-        isError
-      );
+      status.classList.toggle('error', isError);
     }
-
-
-    // ==============================
-    // Создание карточки товара
-    // ==============================
 
     function createCard(item) {
       const card = document.createElement('article');
-
       card.className = 'item';
-
       const icon = document.createElement('div');
-
       icon.className = 'item-icon';
       icon.textContent = '📦';
-
       const title = document.createElement('strong');
-
       title.className = 'item-name';
-
-      title.textContent =
-        item.name ?? String(item.id);
-
+      title.textContent = item.name ?? String(item.id);
       const id = document.createElement('span');
-
       id.className = 'item-id';
-
-      id.textContent =
-        'ID: ' + String(item.id);
-
-      card.append(
-        icon,
-        title,
-        id
-      );
-
+      id.textContent = 'ID: ' + String(item.id);
+      card.append(icon, title, id);
       return card;
     }
 
-
-    // ==============================
-    // Загрузка рекомендаций
-    // ==============================
-
     async function loadRecommendations() {
-
-      if (loading || !activeUserId) {
-        return;
-      }
-
+      if (loading || !activeUserId) return;
       loading = true;
-
       showButton.disabled = true;
       moreButton.disabled = true;
-
       loader.style.display = 'block';
-
       setStatus('Отправляем запрос на рекомендации...');
 
       try {
-
-        // Каждый fetch создаёт новый HTTP POST.
-        //
-        // FastAPI:
-        //   1. Создаёт новый request_id
-        //   2. Отправляет сообщение в Kafka
-        //   3. Ожидает ответ Rec Service
-        //
-        // Rec Service:
-        //   1. Получает user_id
-        //   2. Вызывает get_preds()
-        //   3. Возвращает ВСЕ товары
-
-        const response = await fetch(
-          '/api/recommendations',
-          {
-            method: 'POST',
-
-            headers: {
-              'Content-Type': 'application/json'
-            },
-
-            body: JSON.stringify({
-              user_id: activeUserId
-            })
-          }
-        );
-
+        const response = await fetch('/api/recommendations', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({user_id: activeUserId})
+        });
         const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || `Ошибка сервера: ${response.status}`);
+        if (!Array.isArray(data.items)) throw new Error('Некорректный формат ответа: items должен быть массивом');
 
-        if (!response.ok) {
-          throw new Error(
-            data.detail ||
-            `Ошибка сервера: ${response.status}`
-          );
-        }
-
-        if (!Array.isArray(data.items)) {
-          throw new Error(
-            'Некорректный формат ответа: items должен быть массивом'
-          );
-        }
-
-        console.log(
-          'Получен ответ Rec Service:',
-          data
-        );
-
-        // ============================
-        // Добавление товаров в ленту
-        // ============================
-
-        const fragment =
-          document.createDocumentFragment();
-
+        const fragment = document.createDocumentFragment();
         for (const item of data.items) {
-
-          if (item === null || item === undefined) {
-            continue;
-          }
-
-          // Добавляем ВСЕ товары.
-          // Дубликаты НЕ фильтруем.
-          // Старые карточки НЕ удаляем.
-
-          fragment.appendChild(
-            createCard(item)
-          );
+          if (item !== null && item !== undefined) fragment.appendChild(createCard(item));
         }
-
-        const addedCount =
-          fragment.childElementCount;
-
-        // appendChild добавляет новые
-        // элементы в конец существующей ленты.
-
-        feed.appendChild(fragment);
-
+        const addedCount = fragment.childElementCount;
+        feed.appendChild(fragment); // Каждая выдача дополняет текущую ленту
         totalItems += addedCount;
         requestCount += 1;
-
-        console.log(
-          `Запрос №${requestCount}: ` +
-          `добавлено ${addedCount} товаров`
-        );
-
-        setStatus(
-          `Запросов: ${requestCount}. ` +
-          `Получено товаров: ${addedCount}. ` +
-          `Всего карточек: ${totalItems}.`
-        );
-
+        setStatus(`Запросов: ${requestCount}. Получено товаров: ${addedCount}. Всего карточек: ${totalItems}.`);
       } catch (error) {
-
-        console.error(
-          'Ошибка загрузки рекомендаций:',
-          error
-        );
-
-        setStatus(
-          error.message ||
-          'Не удалось получить рекомендации',
-          true
-        );
-
+        console.error('Ошибка загрузки рекомендаций:', error);
+        setStatus(error.message || 'Не удалось получить рекомендации', true);
       } finally {
-
         loading = false;
-
         showButton.disabled = false;
         moreButton.disabled = false;
-
         loader.style.display = 'none';
-
-        // Кнопка «Ещё» всегда остаётся
-        // доступной после первой загрузки.
-
-        moreButton.style.display =
-          activeUserId ? 'block' : 'none';
+        moreButton.style.display = activeUserId ? 'block' : 'none';
       }
     }
 
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (loading) return;
+      const userId = userInput.value.trim();
+      if (!userId) { setStatus('Введите User ID', true); return; }
+      activeUserId = userId;
+      totalItems = 0;
+      requestCount = 0;
+      feed.replaceChildren();
+      await loadRecommendations();
+    });
 
-    // ==============================
-    // Первая загрузка рекомендаций
-    // ==============================
-
-    form.addEventListener(
-      'submit',
-      async (event) => {
-
-        event.preventDefault();
-
-        if (loading) {
-          return;
-        }
-
-        const userId = userInput.value.trim();
-
-        if (!userId) {
-          setStatus(
-            'Введите User ID',
-            true
-          );
-          return;
-        }
-
-        activeUserId = userId;
-
-        // Сбрасываем счётчики.
-
-        totalItems = 0;
-        requestCount = 0;
-
-        // Очищаем ленту только при
-        // нажатии «Посмотреть предложения».
-
-        feed.replaceChildren();
-
-        await loadRecommendations();
-      }
-    );
-
-
-    // ==============================
-    // Кнопка «Ещё»
-    // ==============================
-
-    moreButton.addEventListener(
-      'click',
-      async () => {
-
-        // Новый вызов loadRecommendations()
-        // = новый POST
-        // = новое Kafka-сообщение
-        // = новый get_preds() в Rec Service
-
-        await loadRecommendations();
-      }
-    );
+    moreButton.addEventListener('click', async () => {
+      await loadRecommendations();
+    });
   </script>
 </body>
 </html>

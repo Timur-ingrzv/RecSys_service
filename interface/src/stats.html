@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Статистика рекомендаций</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Arial, sans-serif; color: #172238; background: #f4f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1120px; margin: 32px auto 64px; padding: 0 20px; }
+    .nav { display: flex; gap: 8px; margin-bottom: 28px; }
+    .nav a { padding: 10px 16px; border-radius: 9px; text-decoration: none; color: #315ddc; font-weight: 600; }
+    .nav a.active { background: #315ddc; color: white; }
+    .nav a:not(.active):hover { background: #e6ebff; }
+    h1 { margin: 0 0 8px; font-size: clamp(26px, 4vw, 34px); }
+    h2 { margin: 0; font-size: 18px; }
+    p { margin: 8px 0; }
+    .muted { color: #66758d; font-size: 14px; }
+    .topline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+    button { border: none; border-radius: 9px; padding: 11px 17px; background: #315ddc; color: #fff; cursor: pointer; font: inherit; font-weight: 600; }
+    button:hover { background: #2448b3; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    select { font: inherit; border-radius: 9px; padding: 10px 12px; border: 1px solid #cad4e3; background: #fff; min-width: 220px; max-width: 100%; }
+    .filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 25px 0; }
+    .kpi, .panel { background: #fff; border: 1px solid #e4e9f2; border-radius: 14px; box-shadow: 0 1px 3px rgba(16, 34, 64, .03); }
+    .kpi { padding: 20px; min-height: 112px; }
+    .kpi .value { font-size: clamp(22px, 2.5vw, 30px); font-weight: 750; margin-top: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .panel { padding: 22px; min-width: 0; }
+    .panel-head { margin-bottom: 20px; min-height: 55px; }
+    .bar-chart { display: flex; flex-direction: column; gap: 15px; min-height: 150px; }
+    .bar-row { display: grid; grid-template-columns: minmax(105px, 145px) 1fr 66px; align-items: center; gap: 12px; }
+    .bar-label { font-size: 13px; overflow-wrap: anywhere; }
+    .bar-track { height: 18px; background: #eef2fa; border-radius: 5px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 5px; background: #315ddc; min-width: 0; }
+    .bar-chart.users .bar-fill { background: #13a596; }
+    .bar-value { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+    .histogram-wrap { overflow-x: auto; padding-bottom: 4px; }
+    .histogram { display: flex; gap: 6px; align-items: flex-end; height: 220px; min-width: 390px; border-bottom: 1px solid #cdd7e7; padding: 8px 0 0; }
+    .hist-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 20px; gap: 5px; }
+    .hist-count { font-size: 11px; line-height: 16px; color: #66758d; }
+    .hist-bar { width: 85%; background: #627eed; min-height: 0; border-radius: 5px 5px 0 0; transition: background .15s; }
+    .hist-bar:hover { background: #315ddc; }
+    .hist-label { font-size: 10px; color: #66758d; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+    .hist-note { padding-top: 10px; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th { text-align: left; color: #66758d; font-weight: 600; white-space: nowrap; }
+    th, td { padding: 12px 9px; border-bottom: 1px solid #e7ecf5; }
+    th:last-child, td:last-child { text-align: right; }
+    td { overflow-wrap: anywhere; }
+    tr:last-child td { border-bottom: none; }
+    #stats-status { min-height: 24px; margin-top: 10px; color: #66758d; }
+    #stats-status.error { color: #b42318; }
+    .empty { color: #66758d; font-size: 14px; margin: 20px 0; }
+    .disclaimer { padding-top: 16px; }
+    @media (max-width: 780px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 440px) { .kpis { grid-template-columns: 1fr 1fr; gap: 9px; } .kpi { padding: 13px; } .panel { padding: 16px; } .bar-row { grid-template-columns: 90px 1fr 55px; gap: 8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <nav class="nav" aria-label="Навигация">
+      <a href="/">Лента рекомендаций</a>
+      <a href="/stats" class="active" aria-current="page">Статистика</a>
+    </nav>
+
+    <div class="topline">
+      <div>
+        <h1>Статистика рекомендаций</h1>
+        <p class="muted">Аналитика выдач на основе таблицы PostgreSQL <code>rec_logs</code></p>
+      </div>
+      <button type="button" id="refresh">Обновить</button>
+    </div>
+    <div id="stats-status" role="status" aria-live="polite"></div>
+
+    <section class="kpis" aria-label="Общие показатели">
+      <article class="kpi"><span class="muted">Всего выданных товаров</span><div id="kpi-shows" class="value">—</div></article>
+      <article class="kpi"><span class="muted">Версий моделей</span><div id="kpi-versions" class="value">—</div></article>
+      <article class="kpi"><span class="muted">Пользователей версии</span><div id="kpi-users" class="value">—</div></article>
+      <article class="kpi"><span class="muted">Средний score версии</span><div id="kpi-score" class="value">—</div></article>
+    </section>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="shows-heading">
+        <div class="panel-head">
+          <h2 id="shows-heading">1. Количество выдач по версиям</h2>
+          <p class="muted">Сколько карточек товаров записано для каждой версии</p>
+        </div>
+        <div id="shows-chart" class="bar-chart"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="scores-heading">
+        <div class="panel-head">
+          <h2 id="scores-heading">2. Распределение оценок (score)</h2>
+          <div class="filters" style="margin-top: 10px;">
+            <label for="model-version" class="muted">Версия модели</label>
+            <select id="model-version" aria-label="Выбрать версию модели"></select>
+          </div>
+        </div>
+        <div class="histogram-wrap"><div id="scores-chart"></div></div>
+        <p id="scores-note" class="muted hist-note"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="users-heading">
+        <div class="panel-head">
+          <h2 id="users-heading">3. Уникальные пользователи</h2>
+          <p class="muted">Количество различных user_id по каждой версии</p>
+        </div>
+        <div id="users-chart" class="bar-chart users"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="items-heading">
+        <div class="panel-head">
+          <h2 id="items-heading">4. Самые часто рекомендуемые товары</h2>
+          <p class="muted">Топ-10 товаров для выбранной версии</p>
+        </div>
+        <div class="table-scroll">
+          <table aria-label="Топ-10 товаров">
+            <thead><tr><th>Товар</th><th>Категория</th><th>Выдач</th></tr></thead>
+            <tbody id="top-items"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const number = n => new Intl.NumberFormat('ru-RU').format(n);
+    const scoreFmt = n => new Intl.NumberFormat('ru-RU', {maximumSignificantDigits: 4}).format(n);
+    const status = $('stats-status');
+    const versionSelect = $('model-version');
+    let versions = [];
+    let detailsSerial = 0;
+
+    function setStatus(text, error = false) {
+      status.textContent = text;
+      status.classList.toggle('error', error);
+    }
+
+    function showEmpty(element, message) {
+      element.replaceChildren();
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = message;
+      element.appendChild(p);
+    }
+
+    function renderBars(element, data, key) {
+      element.replaceChildren();
+      if (!data.length) { showEmpty(element, 'Пока нет данных'); return; }
+      const max = Math.max(1, ...data.map(d => Number(d[key])));
+      for (const item of data) {
+        const row = document.createElement('div');
+        row.className = 'bar-row';
+        const label = document.createElement('span');
+        label.className = 'bar-label';
+        label.textContent = item.version;
+        label.title = item.version;
+        const track = document.createElement('div');
+        track.className = 'bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'bar-fill';
+        fill.style.width = `${100 * Number(item[key]) / max}%`;
+        fill.title = `${item.version}: ${number(item[key])}`;
+        track.appendChild(fill);
+        const value = document.createElement('span');
+        value.className = 'bar-value';
+        value.textContent = number(item[key]);
+        row.append(label, track, value);
+        element.appendChild(row);
+      }
+    }
+
+    function renderHistogram(data) {
+      const target = $('scores-chart');
+      target.replaceChildren();
+      if (!data.bins.length) {
+        showEmpty(target, 'Нет числовых score для выбранной версии');
+        $('scores-note').textContent = '';
+        return;
+      }
+      const histogram = document.createElement('div');
+      histogram.className = 'histogram';
+      const max = Math.max(1, ...data.bins.map(b => Number(b.count)));
+      for (const bucket of data.bins) {
+        const col = document.createElement('div');
+        col.className = 'hist-col';
+        const count = document.createElement('span');
+        count.className = 'hist-count';
+        count.textContent = number(bucket.count);
+        const bar = document.createElement('div');
+        bar.className = 'hist-bar';
+        bar.style.height = `${Math.max(bucket.count ? 3 : 0, bucket.count / max * 160)}px`;
+        bar.title = `${scoreFmt(bucket.start)} – ${scoreFmt(bucket.end)}: ${number(bucket.count)}`;
+        const label = document.createElement('span');
+        label.className = 'hist-label';
+        label.textContent = scoreFmt(bucket.start);
+        label.title = bar.title;
+        col.append(count, bar, label);
+        histogram.appendChild(col);
+      }
+      target.appendChild(histogram);
+      $('scores-note').textContent = `Оценок в гистограмме: ${number(data.total)}. Границы интервалов — по оси X; число товаров — высота столбца.`;
+    }
+
+    function renderTopItems(items) {
+      const tbody = $('top-items');
+      tbody.replaceChildren();
+      if (!items.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 3;
+        td.className = 'empty';
+        td.textContent = 'Нет выдач для выбранной версии';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      for (const item of items) {
+        const tr = document.createElement('tr');
+        const name = document.createElement('td');
+        name.textContent = `${item.name || 'Товар'} (ID ${item.item_id})`;
+        const category = document.createElement('td');
+        category.textContent = item.category || '—';
+        const shows = document.createElement('td');
+        shows.textContent = number(item.shows);
+        tr.append(name, category, shows);
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || `Ошибка HTTP ${response.status}`);
+      return data;
+    }
+
+    async function loadDetails() {
+      const version = versionSelect.value;
+      const currentSerial = ++detailsSerial;
+      if (!version) {
+        showEmpty($('scores-chart'), 'Нет версий моделей');
+        renderTopItems([]);
+        $('kpi-users').textContent = '—';
+        $('kpi-score').textContent = '—';
+        return;
+      }
+      const selected = versions.find(v => v.version === version);
+      $('kpi-users').textContent = selected ? number(selected.users) : '—';
+      $('kpi-score').textContent = selected?.avg_score == null ? '—' : scoreFmt(selected.avg_score);
+
+      try {
+        setStatus('Загружаем распределение и топ товаров…');
+        const params = new URLSearchParams({version});
+        const [scores, top] = await Promise.all([
+          fetchJson(`/api/stats/scores?${params}`),
+          fetchJson(`/api/stats/top-items?${params}`),
+        ]);
+        if (currentSerial !== detailsSerial) return;
+        renderHistogram(scores);
+        renderTopItems(top.items);
+        setStatus(`Показана статистика версии: ${version}`);
+      } catch (error) {
+        if (currentSerial !== detailsSerial) return;
+        showEmpty($('scores-chart'), 'Не удалось получить гистограмму');
+        renderTopItems([]);
+        setStatus(error.message, true);
+      }
+    }
+
+    async function loadAll() {
+      const refresh = $('refresh');
+      refresh.disabled = true;
+      const selectedVersion = versionSelect.value;
+      setStatus('Загружаем статистику…');
+      try {
+        const result = await fetchJson('/api/stats/versions');
+        versions = result.versions;
+        $('kpi-shows').textContent = number(versions.reduce((sum, v) => sum + Number(v.shows), 0));
+        $('kpi-versions').textContent = number(versions.length);
+        renderBars($('shows-chart'), versions, 'shows');
+        renderBars($('users-chart'), versions, 'users');
+        versionSelect.replaceChildren();
+        for (const row of versions) {
+          const option = document.createElement('option');
+          option.value = row.version;
+          option.textContent = row.version;
+          versionSelect.appendChild(option);
+        }
+        if (versions.some(v => v.version === selectedVersion)) versionSelect.value = selectedVersion;
+        await loadDetails();
+      } catch (error) {
+        setStatus(error.message, true);
+      } finally {
+        refresh.disabled = false;
+      }
+    }
+
+    versionSelect.addEventListener('change', loadDetails);
+    $('refresh').addEventListener('click', loadAll);
+    loadAll();
+  </script>
+</body>
+</html>
