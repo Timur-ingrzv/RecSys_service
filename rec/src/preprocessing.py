@@ -23,7 +23,7 @@ def preprocess_data(data, encoder_path, mode='train'):
 
     if mode == 'train':
         most_pop_items = data.groupby('item_id', as_index=False).agg(popularity=('user_id', 'count')).sort_values('popularity', ascending=False)
-        data = data[data.item_id.isin(most_pop_items.iloc[:500, :]['item_id'])]
+        data = data[data.item_id.isin(most_pop_items.iloc[:1000, :]['item_id'])]
 
     if mode == 'train':
         encoded_data, encoders = df_encode_train(data)

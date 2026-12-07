@@ -10,7 +10,7 @@ from pipeline.db import update_training_state, get_conn
 from pipeline.settings import CURRENT_DATASET, MODELS_DIR, NDCG_EPS
 
 logger = logging.getLogger(__name__)
-
+NDCG_EPS = 100
 def read_prod_model_version() -> str | None:
     latest = MODELS_DIR / "latest.txt"
     if not latest.exists():
@@ -18,10 +18,10 @@ def read_prod_model_version() -> str | None:
     return latest.read_text(encoding="utf-8").strip() or None
 
 def load_metrics(version: str) -> dict | None:
-    metrics_path = MODELS_DIR / f"my_classifier_{version}.metrics.json"
+    metrics_path = MODELS_DIR / f"model_{version}.metrics.json"
     if not metrics_path.exists():
         return None
-    return json.loads(metrics_path.read_text(encoding="utf-8"))
+    return json.loads(metrics_path.read_text(encoding="utf-8"))['metrics']
 
 def publish_model(train_info: dict) -> str:
     """Кладёт модель в общий каталог и только потом сдвигает указатель месяца.
@@ -43,9 +43,8 @@ def publish_model(train_info: dict) -> str:
                 "version": version,
                 "batch_date": train_info["batch_date"],
                 "train_rows": train_info["train_rows"],
-                #"test_rows": train_info["test_rows"],
-                #"roc_auc": train_info["roc_auc"],
-                #"f1": train_info["f1"],
+                "test_rows": train_info["test_rows"],
+                "metrics": train_info["metrics"]
             },
             ensure_ascii=False,
             indent=2,
@@ -60,25 +59,25 @@ def publish_model(train_info: dict) -> str:
     final_encoder = MODELS_DIR / f"target_encoder_{version}.pkl"
 
     # Check model quality improvement
-    # production_version = read_prod_model_version()
-    # if production_version:
-    #     production_metrics = load_metrics(production_version)
-    #     if production_metrics:
-    #         f1_prod = production_metrics['f1']
-    #         f1_cur = train_info['f1']
-    #         if f1_prod > f1_cur + F1_EPS:
-    #             batch_month = date.fromisoformat(train_info["batch_month"])
-    #             conn = get_conn()
-    #             try:
-    #                 update_training_state(conn, batch_month)
-    #             finally:
-    #                 conn.close()
+    production_version = read_prod_model_version()
+    if production_version:
+        production_metrics = load_metrics(production_version)
+        if production_metrics:
+            ndcg_prod = production_metrics['ndcg@5']
+            ndcg_cur = train_info["metrics"]['ndcg@5']
+            if ndcg_prod > ndcg_cur + NDCG_EPS:
+                batch_date = date.fromisoformat(train_info["batch_month"])
+                conn = get_conn()
+                try:
+                    update_training_state(conn, batch_date)
+                finally:
+                    conn.close()
 
-    #             raise AirflowSkipException(
-    #                 f"New model {version} is not better than {production_version} "
-    #                 f"by F1: {f1_cur:.4f} < {f1_prod:.4f}. "
-    #                 "Skip publishment."
-    #             )
+                raise AirflowSkipException(
+                    f"New model {version} is not better than {production_version} "
+                    f"by F1: {ndcg_cur:.4f} < {ndcg_prod:.4f}. "
+                    "Skip publishment."
+                )
 
     latest_info = MODELS_DIR / "latest.txt"
     tmp = latest_info.with_suffix('.txt.tmp')

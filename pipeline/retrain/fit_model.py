@@ -35,19 +35,25 @@ def fit_model(preproc_info: dict) -> dict:
     model.encoders = encoders
     model._fit_ease(X_train)
 
-
-    # f1 = float(f1_score(y_test, preds, zero_division=0))
-    # if y_test.nunique() < 2:
-    #     roc_auc = None
-    #     logger.warning("Only one value of target in test, ROC-AUC not defined. F1=%.4f", f1)
-    # else:
-    #     roc_auc = float(roc_auc_score(y_test, probas))
-    #     logger.info(
-    #         "Test %s: ROC-AUC=%.4f, F1=%.4f",
-    #         preproc_info["test_month"],
-    #         roc_auc,
-    #         f1
-    #     )
+    from metrics import evaluate_recommender
+    train['item_id_decoded'] = train.item_id.apply(lambda x: encoders['id2item'][x])
+    train_grouped = train.groupby("user_id")["item_id_decoded"].agg(
+        train_interactions=list,
+        length="size"
+    ).reset_index()
+    train_grouped = train_grouped[train_grouped['length'] >= 5]
+    test_grouped = test.groupby("user_id")["item_id"].agg(
+        test_interactions=list,
+    ).reset_index()
+    train_grouped = train_grouped.merge(test_grouped, on='user_id')
+    train_grouped['preds'] = train_grouped.apply(lambda x: model.get_preds(x['train_interactions'], topn=10)[0], axis=1)
+    metrics = evaluate_recommender(train_grouped, 'preds', k=10)
+    logger.info(
+        "Test %s: NDCG@5=%.4f, MAP@5=%.4f",
+        len(train_grouped),
+        metrics['ndcg@5'],
+        metrics['map@5']
+    )
 
     version = preproc_info['version']
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
@@ -63,9 +69,8 @@ def fit_model(preproc_info: dict) -> dict:
         "dataset_path": preproc_info["dataset_path"],
         "batch_date": preproc_info["batch_date"],
         "train_rows": int(X_train.shape[0]),
-        #"test_rows": int(len(X_test)),
-        #"roc_auc": roc_auc,
-        #"f1": f1,
+        "test_rows": int(len(train_grouped)),
+        "metrics": metrics
     }
 
     
