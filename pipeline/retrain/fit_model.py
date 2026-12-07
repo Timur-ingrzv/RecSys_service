@@ -49,10 +49,10 @@ def fit_model(preproc_info: dict) -> dict:
     train_grouped['preds'] = train_grouped.apply(lambda x: model.get_preds(x['train_interactions'], topn=10)[0], axis=1)
     metrics = evaluate_recommender(train_grouped, 'preds', k=10)
     logger.info(
-        "Test %s: NDCG@5=%.4f, MAP@5=%.4f",
+        "Test %s: NDCG@10=%.4f, MAP@10=%.4f",
         len(train_grouped),
-        metrics['ndcg@5'],
-        metrics['map@5']
+        metrics['ndcg@10'],
+        metrics['map@10']
     )
 
     version = preproc_info['version']

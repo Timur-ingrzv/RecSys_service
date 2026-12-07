@@ -1,7 +1,10 @@
 from datetime import datetime, timedelta
+import os 
 
 from airflow.decorators import dag, task
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
+
+from prometheus_client import Counter, Gauge, Histogram, Summary, start_http_server
 
 from pipeline.retrain.extract_batch import extract_batch
 from pipeline.retrain.fit_model import fit_model
@@ -10,6 +13,16 @@ from pipeline.retrain.publish_model import publish_model
 from pipeline.retrain.slide_window import slide_training_window
 from pipeline.retrain.time_train_split import time_train_test_split
 
+METRICS_PORT = int(os.getenv("METRICS_PORT", "8003"))
+NDCG = Gauge(
+    'airflow_cur_model_ndcg',
+    'NDCG@10 модели в пайплайне переобучения',
+)
+MAP = Gauge(
+    'airflow_cur_model_map',
+    'MAP@10 модели в пайплайне переобучения',
+)
+start_http_server(METRICS_PORT)
 
 @dag(
     dag_id="retrain_rec_model",
@@ -44,7 +57,9 @@ def retrain_rec_model():
     processed = task(preprocess_dataset, task_id="preprocess_dataset")(split)
     trained = task(fit_model, task_id="fit_ease")(processed)
     published = task(publish_model, task_id="publish_model")(trained)
-
+    if published:
+        NDCG.set(trained['metrics']['ndcg@10'])
+        MAP.set(trained['metrics']['map@10'])
     dq_trigger = TriggerDagRunOperator(
         task_id="trigger_data_quality",
         trigger_dag_id="data_quality_checks",

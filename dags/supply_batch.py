@@ -7,7 +7,8 @@ from pipeline.supply.sample_batch import sample_next_day
 @dag(
     dag_id='supply_batch',
     description="Раз в 5 минут дописывает в витрину 50 тысяч строк следующего дня",
-    schedule="*/5 * * * *",
+    #schedule="*/5 * * * *",
+    schedule=None,
     max_active_runs=1,
     start_date=datetime(2026, 10, 1),
     catchup=False,

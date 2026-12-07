@@ -7,7 +7,12 @@ scrape_configs:
     static_configs:
       - targets: ['node-exporter:9100']
     scrape_interval: 1s
-  
+
+  - job_name: 'model_publisher'
+    static_configs:
+      - targets: ['airflow:8003']
+    scrape_interval: 1s
+
   - job_name: 'rec_service'
     static_configs:
       - targets: ['rec:8002']
