@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS interactions (
     item_id INT NOT NULL,
     last_watch_dt TIMESTAMP NOT NULL,
     total_dur DOUBLE PRECISION,
-    watched_pct DOUBLE PRECISION
+    watched_pct DOUBLE PRECISION,
+    label INT DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_interactions_date

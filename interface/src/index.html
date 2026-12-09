@@ -20,11 +20,21 @@
     button:hover { background: #2448b3; }
     button:disabled { opacity: .55; cursor: not-allowed; }
     #feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; margin-top: 24px; }
-    .item { background: white; border: 1px solid #e4e9f2; border-radius: 14px; min-height: 155px; padding: 20px; display: flex; flex-direction: column; gap: 12px; transition: transform .2s, box-shadow .2s; }
+    .item { background: white; border: 1px solid #e4e9f2; border-radius: 14px; min-height: 175px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: transform .2s, box-shadow .2s; }
     .item:hover { transform: translateY(-3px); box-shadow: 0 5px 18px rgba(0, 0, 0, .07); }
+    .item.clicked { border-color: #24a36b; }
+    .item.favorited { background: #fff7fb; border-color: #e18ab3; }
+    button.item-main { background: transparent; padding: 5px; border: 0; border-radius: 8px; text-align: left; color: inherit; font: inherit; display: flex; flex-direction: column; gap: 10px; flex: 1; cursor: pointer; }
+    button.item-main:hover { background: #f5f7fb; }
+    button.item-main:disabled { opacity: 1; cursor: default; }
+    .item-main:focus-visible, .favorite-button:focus-visible { outline: 3px solid #315ddc; outline-offset: 2px; }
+    .item-feedback { font-size: 12px; color: #27835b; }
     .item-icon { font-size: 34px; }
     .item-name { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
-    .item-id { color: #7a889b; font-size: 12px; margin-top: auto; overflow-wrap: anywhere; }
+    .item-id { color: #7a889b; font-size: 12px; overflow-wrap: anywhere; }
+    button.favorite-button { background: #fff; color: #b31b60; border: 1px solid #edbdd3; padding: 10px 12px; font-size: 14px; }
+    button.favorite-button:hover { background: #fff0f6; }
+    button.favorite-button:disabled { opacity: 1; background: #fce4f0; cursor: default; }
     #status { min-height: 22px; margin: 15px 0 0; }
     #status.error { color: #b42318; }
     .bottom { display: flex; justify-content: center; margin: 24px 0 48px; }
@@ -72,19 +82,81 @@
       status.classList.toggle('error', isError);
     }
 
+    async function sendInteraction(userId, itemId, action, button, onSuccess) {
+      if (button.disabled) return;
+      button.disabled = true;
+      const labelElement = action === 'click'
+        ? button.querySelector('.item-feedback')
+        : button;
+      const originalText = labelElement.textContent;
+      labelElement.textContent = 'Отправляем...';
+
+      try {
+        const response = await fetch(`/api/interactions/${action}`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({user_id: Number(userId), item_id: Number(itemId)})
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.detail || `Ошибка сервера: ${response.status}`);
+        }
+        onSuccess();
+      } catch (error) {
+        button.disabled = false;
+        labelElement.textContent = originalText;
+        setStatus(error.message || 'Не удалось отправить событие', true);
+      }
+    }
+
     function createCard(item) {
       const card = document.createElement('article');
       card.className = 'item';
-      const icon = document.createElement('div');
+
+      // Кнопки-соседи: нельзя вкладывать button в button.
+      const openButton = document.createElement('button');
+      openButton.type = 'button';
+      openButton.className = 'item-main';
+      openButton.setAttribute('aria-label', `Выбрать товар ${item.name ?? item.id}`);
+
+      const icon = document.createElement('span');
       icon.className = 'item-icon';
-      icon.textContent = '📦';
+      icon.textContent = '🎬';
       const title = document.createElement('strong');
       title.className = 'item-name';
       title.textContent = item.name ?? String(item.id);
       const id = document.createElement('span');
       id.className = 'item-id';
       id.textContent = 'ID: ' + String(item.id);
-      card.append(icon, title, id);
+      const feedback = document.createElement('span');
+      feedback.className = 'item-feedback';
+      feedback.textContent = 'Нажмите, чтобы выбрать';
+      openButton.append(icon, title, id, feedback);
+
+      const favoriteButton = document.createElement('button');
+      favoriteButton.type = 'button';
+      favoriteButton.className = 'favorite-button';
+      favoriteButton.textContent = '♡ В избранное';
+      favoriteButton.setAttribute('aria-label', `Добавить ${item.name ?? item.id} в избранное`);
+
+      const userId = activeUserId;
+      openButton.addEventListener('click', () => {
+        sendInteraction(userId, item.id, 'click', openButton, () => {
+          card.classList.add('clicked');
+          feedback.textContent = '✓ Клик отправлен';
+          setStatus(`Клик по товару ${item.id} отправлен в Kafka.`);
+        });
+      });
+
+      favoriteButton.addEventListener('click', () => {
+        sendInteraction(userId, item.id, 'favorite', favoriteButton, () => {
+          card.classList.add('favorited');
+          favoriteButton.textContent = '♥ В избранном';
+          setStatus(`Товар ${item.id} добавлен в избранное. Событие отправлено в Kafka.`);
+        });
+      });
+
+      card.append(openButton, favoriteButton);
       return card;
     }
 

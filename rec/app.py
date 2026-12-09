@@ -161,7 +161,8 @@ class ProcessingService:
             'item_ids': response['items'],
             'timestamp': [now] * len(response['items']),
             'scores': response['scores'],
-            'model_version': response['model_version']
+            'model_version': response['model_version'],
+            'label': 0,
         }
         payload = json.dumps(message, ensure_ascii=False).encode("utf-8")
         self.producer.produce(

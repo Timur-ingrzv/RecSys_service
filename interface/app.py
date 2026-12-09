@@ -3,6 +3,7 @@ import logging
 import os
 import threading
 import uuid
+from datetime import datetime, timezone
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 KAFKA_CONFIG = {
     "request_topic": os.getenv("KAFKA_REQUEST_RECS_TOPIC", "recommendation.requests"),
     "response_topic": os.getenv("KAFKA_RESPONSE_RECS_TOPIC", "recommendation.responses"),
+    "events_topic": os.getenv("KAFKA_INTERACTIONS_TOPIC", "logs.shows"),
     "bootstrap_servers": os.getenv("BOOTSTRAP_SERVERS", "kafka:9092"),
     "ui_group": os.getenv("KAFKA_UI_GROUP", "ui_group"),
 }
@@ -123,6 +125,11 @@ class FeedRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=128)
 
 
+class InteractionRequest(BaseModel):
+    user_id: int = Field(ge=0)
+    item_id: int = Field(ge=0)
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     return (Path(__file__).parent / "src/index.html").read_text(encoding="utf-8")
@@ -190,6 +197,59 @@ def recommendations(body: FeedRequest):
     finally:
         with pending_lock:
             pending.pop(request_id, None)
+
+
+def publish_interaction(body: InteractionRequest, label: int) -> dict:
+    """Публикует действие в Kafka. В PostgreSQL пишет shows_logger."""
+    if producer is None:
+        raise HTTPException(503, "Kafka producer не инициализирован")
+
+    event = {
+        "user_id": body.user_id,
+        "item_id": body.item_id,
+        "last_watch_dt": datetime.now(timezone.utc).isoformat(),
+        "label": label,
+    }
+
+    delivered = Future()
+
+    def on_delivery(err, _msg):
+        if delivered.done():
+            return
+        if err is not None:
+            delivered.set_exception(KafkaException(err))
+        else:
+            delivered.set_result(True)
+
+    try:
+        producer.produce(
+            topic=KAFKA_CONFIG["events_topic"],
+            key=str(body.user_id).encode("utf-8"),
+            value=json.dumps(event, ensure_ascii=False).encode("utf-8"),
+            on_delivery=on_delivery,
+        )
+        # Delivery callback вызывается из poll_producer().
+        delivered.result(timeout=10)
+    except FutureTimeout as exc:
+        raise HTTPException(504, "Kafka не подтвердила доставку события") from exc
+    except (KafkaException, BufferError) as exc:
+        raise HTTPException(503, f"Ошибка отправки события в Kafka: {exc}") from exc
+
+    logger.info(
+        "Interaction event sent: user_id=%s item_id=%s label=%s",
+        body.user_id, body.item_id, label,
+    )
+    return {"status": "sent", "event": event}
+
+
+@app.post("/api/interactions/click", status_code=202)
+def register_click(body: InteractionRequest):
+    return publish_interaction(body, label=1)
+
+
+@app.post("/api/interactions/favorite", status_code=202)
+def register_favorite(body: InteractionRequest):
+    return publish_interaction(body, label=2)
 
 
 # ---- Статистика выдач из PostgreSQL ----

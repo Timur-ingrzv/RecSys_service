@@ -76,6 +76,7 @@ services:
       BOOTSTRAP_SERVERS: ${BOOTSTRAP_SERVERS}
       KAFKA_REQUEST_RECS_TOPIC: recommendation.requests
       KAFKA_RESPONSE_RECS_TOPIC: recommendation.responses
+      KAFKA_INTERACTIONS_TOPIC: logs.shows
       KAFKA_UI_GROUP: ui_group
 
       POSTGRES_DB: recommendations

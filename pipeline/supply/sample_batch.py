@@ -44,7 +44,7 @@ def sample_next_day():
             raise RuntimeError("Mart interactions is empty, wait until data_loader finishes")
 
         sample_size = min(SAMPLE_SIZE, row_count)
-        columns = ", ".join(COLUMNS)
+        columns = ", ".join(COLUMNS + ["label"])
         data = pd.read_sql(
             f"""
             SELECT {columns}

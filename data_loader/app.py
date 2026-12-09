@@ -150,6 +150,7 @@ class DBWriter:
             )
 
         data = data[COLUMNS].copy()
+        data["label"] = 1
 
         data["user_id"] = data["user_id"].astype("int64")
         data["item_id"] = data["item_id"].astype("int64")
@@ -180,7 +181,8 @@ class DBWriter:
         buffer = io.StringIO()
         logger.info(f'Copy data with size: {data.shape}')
 
-        data[COLUMNS].to_csv(
+        columns = COLUMNS + ["label"]
+        data[columns].to_csv(
             buffer,
             index=False,
             header=False,
@@ -198,7 +200,8 @@ class DBWriter:
                         item_id,
                         last_watch_dt,
                         total_dur,
-                        watched_pct
+                        watched_pct,
+                        label
                     )
                     FROM STDIN WITH (FORMAT CSV)
                     """,

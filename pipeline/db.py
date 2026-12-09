@@ -27,27 +27,47 @@ def get_conn():
     conn = psycopg2.connect(**DB_CONFIG)
     return conn
 
+
 def copy_labeled_frame(conn, data):
+    columns = COLUMNS + ["label"]
+
+    if "label" not in data.columns:
+        raise ValueError("Column 'label' is missing")
+
+    if data["label"].isna().any():
+        raise ValueError("Column 'label' contains NULL")
+
+    if not data["label"].isin([0, 1]).all():
+        raise ValueError("Column 'label' must contain only 0 or 1")
+
     buffer = io.StringIO()
-    data.to_csv(
+
+    data[columns].to_csv(
         buffer,
         index=False,
         header=False,
-        date_format="%Y-%m-%d %H:%M:%S"
+        date_format="%Y-%m-%d %H:%M:%S",
     )
+
     buffer.seek(0)
 
-    with conn.cursor() as cur:
-        cur.copy_expert(
-            """
-            COPY interactions (
-                user_id, item_id, last_watch_dt, total_dur, watched_pct
+    with conn:
+        with conn.cursor() as cur:
+            cur.copy_expert(
+                """
+                COPY interactions (
+                    user_id,
+                    item_id,
+                    last_watch_dt,
+                    total_dur,
+                    watched_pct,
+                    label
+                )
+                FROM STDIN WITH (FORMAT CSV)
+                """,
+                buffer
             )
-            FROM STDIN WITH (FORMAT CSV)
-            """,
-            buffer
-        )
-        conn.commit()
+
 
 def get_state(conn):
     query = """
