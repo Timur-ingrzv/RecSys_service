@@ -76,6 +76,9 @@
 #### **Components/RecInference**
 ![alt text](diagrams/C3_RecComponents.png)
 
+#### **Components/Airflow**
+![alt text](diagrams/C3_AirflowPipelines.png)
+
 ## Технологии
 
 - **Python 3.11**
